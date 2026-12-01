@@ -13,6 +13,7 @@ import internship_registration.repository.CollegeRepository;
 import internship_registration.repository.CyberCafeRepository;
 import internship_registration.repository.InternshipBatchRepository;
 import internship_registration.repository.InternshipRegistrationRepository;
+import internship_registration.util.Alphabetical;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -27,7 +28,7 @@ import java.util.*;
 @RequiredArgsConstructor
 public class AdminStudentService {
 
-    private static final int MAX_PAGE_SIZE = 200;
+    private static final int MAX_PAGE_SIZE = 500;
     private static final int MAX_TEXT_FILTER_LENGTH = 100;
 
     // ENROLLED filter = students who have paid
@@ -71,9 +72,8 @@ public class AdminStudentService {
                 result.add(info);
             }
         }
-        // Cafes that registered the most students first
-        result.sort(Comparator.comparing(CyberCafeInfoResponse::getTotalStudents).reversed()
-                .thenComparing(i -> i.getShopName() == null ? "" : i.getShopName().toLowerCase(Locale.ROOT)));
+        // A-Z by shop name
+        result.sort(Alphabetical.by(CyberCafeInfoResponse::getShopName));
         return result;
     }
 
