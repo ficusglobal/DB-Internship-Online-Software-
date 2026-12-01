@@ -12,6 +12,7 @@ import internship_registration.exception.ResourceInUseException;
 import internship_registration.repository.AcademicSessionRepository;
 import internship_registration.repository.MajorSubjectRepository;
 import internship_registration.repository.StudentRepository;
+import internship_registration.util.Alphabetical;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -57,6 +58,10 @@ public class AcademicMasterService {
             result.add(OptionResponse.builder()
                     .code(d.name()).label(d.getLabel()).degree(d.getDegree().name()).build());
         }
+        // UG before PG (when both are listed), then A-Z by label with "Others" last
+        result.sort(java.util.Comparator
+                .comparing((OptionResponse o) -> DegreeLevel.valueOf(o.getDegree()).ordinal())
+                .thenComparing(Alphabetical.by(OptionResponse::getLabel)));
         return result;
     }
 
@@ -74,11 +79,11 @@ public class AcademicMasterService {
     // ACADEMIC SESSION
     // =====================================================================
     public List<AcademicSession> getActiveSessions() {
-        return sessionRepository.findByIsActiveTrueOrderByNameDesc();
+        return Alphabetical.sort(sessionRepository.findByIsActiveTrueOrderByNameDesc(), AcademicSession::getName);
     }
 
     public List<AcademicSession> getAllSessions() {
-        return sessionRepository.findAllByOrderByNameDesc();
+        return Alphabetical.sort(sessionRepository.findAllByOrderByNameDesc(), AcademicSession::getName);
     }
 
     public AcademicSession getSession(Integer id) {
@@ -161,11 +166,11 @@ public class AcademicMasterService {
     // MAJOR SUBJECT
     // =====================================================================
     public List<MajorSubject> getActiveSubjects() {
-        return subjectRepository.findByIsActiveTrueOrderByNameAsc();
+        return Alphabetical.sort(subjectRepository.findByIsActiveTrueOrderByNameAsc(), MajorSubject::getName);
     }
 
     public List<MajorSubject> getAllSubjects() {
-        return subjectRepository.findAllByOrderByNameAsc();
+        return Alphabetical.sort(subjectRepository.findAllByOrderByNameAsc(), MajorSubject::getName);
     }
 
     public MajorSubject getSubject(Integer id) {

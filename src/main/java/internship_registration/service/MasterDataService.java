@@ -5,6 +5,7 @@ import internship_registration.entity.*;
 import internship_registration.exception.DuplicateResourceException;
 import internship_registration.exception.ResourceInUseException;
 import internship_registration.repository.*;
+import internship_registration.util.Alphabetical;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,30 +32,30 @@ public class MasterDataService {
     // PUBLIC GET METHODS (dropdowns)
     // =====================================================================
     public List<University> getActiveUniversities() {
-        return universityRepository.findAllByIsActiveTrue();
+        return Alphabetical.sort(universityRepository.findAllByIsActiveTrue(), University::getName);
     }
 
     public List<District> getAllDistricts() {
-        return districtRepository.findAll();
+        return Alphabetical.sort(districtRepository.findAll(), District::getName);
     }
 
     public List<College> getCollegesForDropdown(Integer universityId, Integer districtId) {
-        return collegeRepository.findByUniversityIdAndDistrictIdAndIsActiveTrue(universityId, districtId);
+        return Alphabetical.sort(collegeRepository.findByUniversityIdAndDistrictIdAndIsActiveTrue(universityId, districtId), College::getName);
     }
 
     public List<InternshipCourse> getActiveCourses() {
-        return courseRepository.findAllByIsActiveTrue();
+        return Alphabetical.sort(courseRepository.findAllByIsActiveTrue(), InternshipCourse::getName);
     }
 
     public List<InternshipBatch> getActiveBatchesForCourse(Integer courseId) {
-        return batchRepository.findByCourseIdAndIsActiveTrue(courseId);
+        return Alphabetical.sort(batchRepository.findByCourseIdAndIsActiveTrue(courseId), InternshipBatch::getBatchName);
     }
 
     // =====================================================================
     // UNIVERSITY
     // =====================================================================
     public List<University> getAllUniversities() {
-        return universityRepository.findAll();
+        return Alphabetical.sort(universityRepository.findAll(), University::getName);
     }
 
     public University getUniversity(Integer id) {
@@ -162,16 +163,17 @@ public class MasterDataService {
     // COLLEGE
     // =====================================================================
     public List<College> getAllColleges(Integer universityId, Integer districtId) {
+        List<College> colleges;
         if (universityId != null && districtId != null) {
-            return collegeRepository.findByUniversityIdAndDistrictId(universityId, districtId);
+            colleges = collegeRepository.findByUniversityIdAndDistrictId(universityId, districtId);
+        } else if (universityId != null) {
+            colleges = collegeRepository.findByUniversityId(universityId);
+        } else if (districtId != null) {
+            colleges = collegeRepository.findByDistrictId(districtId);
+        } else {
+            colleges = collegeRepository.findAll();
         }
-        if (universityId != null) {
-            return collegeRepository.findByUniversityId(universityId);
-        }
-        if (districtId != null) {
-            return collegeRepository.findByDistrictId(districtId);
-        }
-        return collegeRepository.findAll();
+        return Alphabetical.sort(colleges, College::getName);
     }
 
     public College getCollege(Integer id) {
@@ -272,7 +274,7 @@ public class MasterDataService {
     // COURSE
     // =====================================================================
     public List<InternshipCourse> getAllCourses() {
-        return courseRepository.findAll();
+        return Alphabetical.sort(courseRepository.findAll(), InternshipCourse::getName);
     }
 
     public InternshipCourse getCourse(Integer id) {
@@ -353,7 +355,8 @@ public class MasterDataService {
     // BATCH
     // =====================================================================
     public List<InternshipBatch> getAllBatches(Integer courseId) {
-        return courseId != null ? batchRepository.findByCourseId(courseId) : batchRepository.findAll();
+        List<InternshipBatch> batches = courseId != null ? batchRepository.findByCourseId(courseId) : batchRepository.findAll();
+        return Alphabetical.sort(batches, InternshipBatch::getBatchName);
     }
 
     public InternshipBatch getBatch(Integer id) {

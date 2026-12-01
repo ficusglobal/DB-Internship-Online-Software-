@@ -9,6 +9,7 @@ import internship_registration.exception.DuplicateResourceException;
 import internship_registration.repository.CollegeRepository;
 import internship_registration.repository.InternshipBatchRepository;
 import internship_registration.repository.WhatsappGroupRepository;
+import internship_registration.util.Alphabetical;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,7 +47,7 @@ public class WhatsappGroupService {
         } else {
             groups.addAll(groupRepository.findAll());
         }
-        return toResponses(groups);
+        return Alphabetical.sort(toResponses(groups), WhatsappGroupResponse::getGroupName);
     }
 
     public WhatsappGroupResponse get(Integer id) {
