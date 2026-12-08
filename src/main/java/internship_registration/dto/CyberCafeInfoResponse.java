@@ -19,7 +19,9 @@ public class CyberCafeInfoResponse {
     private String mobileNo;
     private String email;
     private String address;
-    private Boolean isVerified;
+    private Boolean isVerified;         // false = waiting for approval or suspended
+    private LocalDateTime verifiedAt;   // when a super admin last approved / suspended it
+    private String verificationNote;    // admin's note or reason
     private Boolean isActive;           // login account active
     private LocalDateTime joinedAt;
 

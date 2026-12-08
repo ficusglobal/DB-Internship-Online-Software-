@@ -42,8 +42,9 @@ public class AcceptanceLetterController {
     @GetMapping("/admin/acceptance-letters")
     public ResponseEntity<List<AcceptanceLetterResponse>> search(
             @RequestParam(required = false) String collegeCode,
+            @RequestParam(required = false) String courseCode,
             @RequestParam(required = false) String academicSession) {
-        return ResponseEntity.ok(letterService.search(collegeCode, academicSession));
+        return ResponseEntity.ok(letterService.search(collegeCode, courseCode, academicSession));
     }
 
     private boolean isAdmin(Authentication authentication) {

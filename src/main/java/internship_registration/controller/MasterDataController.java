@@ -1,5 +1,6 @@
 package internship_registration.controller;
 
+import jakarta.validation.Valid;
 import internship_registration.dto.*;
 import internship_registration.entity.*;
 import internship_registration.service.MasterDataService;
@@ -213,7 +214,7 @@ public class MasterDataController {
 
     @PostMapping("/admin/master/batches")
     @PreAuthorize("hasAuthority('SUPER_ADMIN')")
-    public ResponseEntity<InternshipBatch> createBatch(@RequestBody BatchRequest request) {
+    public ResponseEntity<InternshipBatch> createBatch(@Valid @RequestBody BatchRequest request) {
         return ResponseEntity.ok(masterDataService.createBatch(request));
     }
 

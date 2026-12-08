@@ -27,6 +27,7 @@ public class MasterDataService {
     private final StudentRepository studentRepository;
     private final InternshipRegistrationRepository registrationRepository;
     private final WhatsappGroupRepository whatsappGroupRepository;
+    private final BatchRegistrationRules batchRegistrationRules;
 
     // =====================================================================
     // PUBLIC GET METHODS (dropdowns)
@@ -48,7 +49,12 @@ public class MasterDataService {
     }
 
     public List<InternshipBatch> getActiveBatchesForCourse(Integer courseId) {
-        return Alphabetical.sort(batchRepository.findByCourseIdAndIsActiveTrue(courseId), InternshipBatch::getBatchName);
+        // Registration dropdown: only batches a student can join right now (active, OPEN, inside the
+        // registration dates, not full). The same rules are checked again, with a lock, when the form is submitted.
+        List<InternshipBatch> open = batchRepository.findByCourseIdAndIsActiveTrue(courseId).stream()
+                .filter(batchRegistrationRules::isOpenForRegistration)
+                .toList();
+        return Alphabetical.sort(open, InternshipBatch::getBatchName);
     }
 
     // =====================================================================
@@ -369,20 +375,35 @@ public class MasterDataService {
             throw new IllegalArgumentException("Start date and end date are required");
         }
         if (request.getEndDate().isBefore(request.getStartDate())) {
-            throw new RuntimeException("End date cannot be before the start date");
+            throw new IllegalArgumentException("End date cannot be before the start date");
         }
+        if (request.getFee() == null || request.getFee().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Fee must be greater than zero");
+        }
+        if (request.getMaxStudents() != null && request.getMaxStudents() < 1) {
+            throw new IllegalArgumentException("Maximum students must be at least 1");
+        }
+        checkRegistrationWindow(request.getRegistrationStartDate(), request.getRegistrationEndDate());
 
         InternshipCourse course = courseRepository.findById(request.getCourseId())
-                .orElseThrow(() -> new RuntimeException("Course not found"));
+                .orElseThrow(() -> new IllegalArgumentException("Course not found"));
+
+        // One batch name per course: "Winter 2026" and "winter 2026 " are the same batch (HTTP 409)
+        String batchName = requireText(request.getBatchName(), "Batch name");
+        if (batchRepository.existsByCourseIdAndBatchNameIgnoreCase(course.getId(), batchName)) {
+            throw duplicateBatch(batchName, course);
+        }
 
         InternshipBatch batch = InternshipBatch.builder()
                 .course(course)
-                .batchName(request.getBatchName())
+                .batchName(batchName)
                 .startDate(request.getStartDate())
                 .endDate(request.getEndDate())
                 .fee(request.getFee())
                 .maxStudents(request.getMaxStudents())
-                .status("OPEN")
+                .registrationStartDate(request.getRegistrationStartDate())
+                .registrationEndDate(request.getRegistrationEndDate())
+                .status(BatchRegistrationRules.OPEN_STATUS)
                 .isActive(true)
                 .build();
 
@@ -403,6 +424,12 @@ public class MasterDataService {
         }
 
         if (request.getBatchName() != null) batch.setBatchName(requireText(request.getBatchName(), "Batch name"));
+        // The new name, or the old name in the new course, must not clash with another batch of that course
+        if ((request.getBatchName() != null || request.getCourseId() != null)
+                && batchRepository.existsByCourseIdAndBatchNameIgnoreCaseAndIdNot(
+                batch.getCourse().getId(), batch.getBatchName(), batch.getId())) {
+            throw duplicateBatch(batch.getBatchName(), batch.getCourse());
+        }
         if (request.getStartDate() != null) batch.setStartDate(request.getStartDate());
         if (request.getEndDate() != null) batch.setEndDate(request.getEndDate());
 
@@ -417,18 +444,41 @@ public class MasterDataService {
             }
             batch.setFee(request.getFee());
         }
-        if (request.getMaxStudents() != null) {
+        if (Boolean.TRUE.equals(request.getClearMaxStudents())) {
+            batch.setMaxStudents(null);
+        } else if (request.getMaxStudents() != null) {
             if (request.getMaxStudents() < 1) {
                 throw new IllegalArgumentException("Maximum students must be at least 1");
             }
+            // Lowering the limit below the seats already taken is allowed: it only stops new registrations
             batch.setMaxStudents(request.getMaxStudents());
         }
+
+        if (Boolean.TRUE.equals(request.getClearRegistrationDates())) {
+            batch.setRegistrationStartDate(null);
+            batch.setRegistrationEndDate(null);
+        }
+        if (request.getRegistrationStartDate() != null) batch.setRegistrationStartDate(request.getRegistrationStartDate());
+        if (request.getRegistrationEndDate() != null) batch.setRegistrationEndDate(request.getRegistrationEndDate());
+        checkRegistrationWindow(batch.getRegistrationStartDate(), batch.getRegistrationEndDate());
         if (request.getStatus() != null) {
             batch.setStatus(requireText(request.getStatus(), "Status").toUpperCase(Locale.ROOT));
         }
         if (request.getIsActive() != null) batch.setIsActive(request.getIsActive());
 
         return batchRepository.save(batch);
+    }
+
+    private static DuplicateResourceException duplicateBatch(String batchName, InternshipCourse course) {
+        return new DuplicateResourceException("A batch named '" + batchName + "' already exists in the course '"
+                + course.getName() + "'");
+    }
+
+    // Registration may close no earlier than it opens (either date may be empty)
+    private static void checkRegistrationWindow(java.time.LocalDateTime start, java.time.LocalDateTime end) {
+        if (start != null && end != null && end.isBefore(start)) {
+            throw new IllegalArgumentException("Registration end date cannot be before the registration start date");
+        }
     }
 
     @Transactional

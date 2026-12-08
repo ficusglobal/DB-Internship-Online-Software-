@@ -26,4 +26,7 @@ public class AuthResponse {
     private String studentId;
     private String registrationId;
     private String registrationStatus;
+
+    // ---- CYBER_CAFE only: false = waiting for super admin approval (can't register students yet)
+    private Boolean cyberCafeVerified;
 }

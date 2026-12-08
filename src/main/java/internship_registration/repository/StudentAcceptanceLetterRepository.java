@@ -16,16 +16,22 @@ public interface StudentAcceptanceLetterRepository extends JpaRepository<Student
 
     Optional<StudentAcceptanceLetter> findByRegistrationId(String registrationId);
 
+    // Highest serial so far for one college + course + session (0 = none yet, so the next letter is 1).
+    // Letters in the old format (course_code NULL) are not counted: the new-format serials start at 1.
     @Query("select coalesce(max(l.sequenceNumber), 0) from StudentAcceptanceLetter l " +
-            "where l.collegeCode = :collegeCode and l.academicSession = :academicSession")
+            "where l.collegeCode = :collegeCode and l.courseCode = :courseCode " +
+            "and l.academicSession = :academicSession")
     Integer findMaxSequence(@Param("collegeCode") String collegeCode,
+                            @Param("courseCode") String courseCode,
                             @Param("academicSession") String academicSession);
 
     @Query("select l from StudentAcceptanceLetter l " +
             "where (:collegeCode is null or l.collegeCode = :collegeCode) " +
+            "and (:courseCode is null or l.courseCode = :courseCode) " +
             "and (:academicSession is null or l.academicSession = :academicSession) " +
             "order by l.generatedAt desc")
     List<StudentAcceptanceLetter> search(@Param("collegeCode") String collegeCode,
+                                         @Param("courseCode") String courseCode,
                                          @Param("academicSession") String academicSession);
 
     // QR code check (public)
