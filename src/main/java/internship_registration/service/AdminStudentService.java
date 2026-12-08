@@ -55,9 +55,10 @@ public class AdminStudentService {
     /**
      * GET /api/admin/cyber-cafes : every cyber cafe with its details and student counts.
      * search (optional) = part of the shop name, owner name, mobile or email.
+     * verified (optional) = true for approved cafes, false for cafes waiting for approval (or suspended).
      */
     @Transactional(readOnly = true)
-    public List<CyberCafeInfoResponse> listCyberCafes(String search) {
+    public List<CyberCafeInfoResponse> listCyberCafes(String search, Boolean verified) {
         String q = blankToNull(search);
         if (q != null && q.length() > MAX_TEXT_FILTER_LENGTH) {
             throw new IllegalArgumentException("search must be at most " + MAX_TEXT_FILTER_LENGTH + " characters");
@@ -68,7 +69,9 @@ public class AdminStudentService {
         List<CyberCafeInfoResponse> result = new ArrayList<>();
         for (CyberCafe cafe : cyberCafeRepository.findAllWithUser()) {
             CyberCafeInfoResponse info = withCounts(toCafeInfo(cafe), counts.getOrDefault(cafe.getId(), new long[4]));
-            if (needle == null || matches(info, needle)) {
+            // verified=true: approved cafes; verified=false: waiting for approval or suspended; null: all
+            boolean verifiedMatches = verified == null || verified.equals(Boolean.TRUE.equals(cafe.getIsVerified()));
+            if (verifiedMatches && (needle == null || matches(info, needle))) {
                 result.add(info);
             }
         }
@@ -117,6 +120,7 @@ public class AdminStudentService {
         return CyberCafeOverviewResponse.builder()
                 .totalCyberCafes(cafes.size())
                 .verifiedCyberCafes(verified)
+                .pendingCyberCafes(cafes.size() - verified)
                 .activeCyberCafes(active)
                 .cyberCafesWithStudents(withStudents)
                 .cyberCafesWithoutStudents(cafes.size() - withStudents)
@@ -142,6 +146,7 @@ public class AdminStudentService {
                 .shopName(cafe.getShopName())
                 .ownerName(cafe.getOwnerName())
                 .isVerified(cafe.getIsVerified())
+                .verificationNote(cafe.getVerificationNote())
                 .totalStudents(c[0])
                 .paidStudents(c[1])
                 .pendingStudents(c[2])
@@ -166,6 +171,12 @@ public class AdminStudentService {
         if (f.getSize() < 1 || f.getSize() > MAX_PAGE_SIZE) {
             throw new IllegalArgumentException("size must be between 1 and " + MAX_PAGE_SIZE);
         }
+        // Registration date range, both days included
+        if (f.getFromDate() != null && f.getToDate() != null && f.getToDate().isBefore(f.getFromDate())) {
+            throw new IllegalArgumentException("toDate cannot be before fromDate");
+        }
+        java.time.LocalDateTime registeredFrom = f.getFromDate() != null ? f.getFromDate().atStartOfDay() : null;
+        java.time.LocalDateTime registeredToExclusive = f.getToDate() != null ? f.getToDate().plusDays(1).atStartOfDay() : null;
 
         Page<InternshipRegistration> result = registrationRepository.searchForAdmin(
                 f.getUniversityId(), f.getCollegeId(), f.getCourseId(), f.getBatchId(), statusesFor(f.getStatus()),
@@ -174,6 +185,8 @@ public class AdminStudentService {
                 likePattern(digitsOnly(f.getMobile()), "mobile"),
                 likePattern(f.getSearch(), "search"),
                 registeredBy, cafeId, cafeNamePattern,
+                f.getMajorSubjectId(),
+                registeredFrom, registeredToExclusive,
                 PageRequest.of(f.getPage(), f.getSize()));
 
         List<InternshipRegistration> rows = result.getContent();
@@ -342,6 +355,8 @@ public class AdminStudentService {
                 .email(cu != null ? cu.getEmail() : null)
                 .address(cafe.getAddress())
                 .isVerified(cafe.getIsVerified())
+                .verifiedAt(cafe.getVerifiedAt())
+                .verificationNote(cafe.getVerificationNote())
                 .isActive(cu != null ? cu.isActive() : null)
                 .joinedAt(cafe.getCreatedAt())
                 .build();

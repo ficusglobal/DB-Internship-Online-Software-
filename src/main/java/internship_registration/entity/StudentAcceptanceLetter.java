@@ -29,13 +29,19 @@ public class StudentAcceptanceLetter {
     @Column(name = "college_code", nullable = false, length = 30)
     private String collegeCode;
 
+    // Internship course code printed in the letter number (internship_courses.code).
+    // NULL for letters made before the course code was added to the number; they keep their old number.
+    @Column(name = "course_code", length = 50)
+    private String courseCode;
+
     @Column(name = "academic_session", nullable = false, length = 20)
     private String academicSession;
 
     @Column(name = "sequence_number", nullable = false)
     private Integer sequenceNumber;
 
-    @Column(name = "letter_number", nullable = false, length = 100)
+    // FG/<COLLEGE_CODE>/<COURSE_CODE>/<SESSION>/<SERIAL>; older letters: FG/<COLLEGE_CODE>/<SESSION>/<SERIAL>
+    @Column(name = "letter_number", nullable = false, length = 150)
     private String letterNumber;
 
     // Random secret printed inside the QR code (32 hex characters). Not the letter number, because the

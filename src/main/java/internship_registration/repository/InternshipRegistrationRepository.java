@@ -25,6 +25,9 @@ public interface InternshipRegistrationRepository extends JpaRepository<Internsh
     // Used to block deleting a batch that already has registrations
     long countByBatchId(Integer batchId);
 
+    // Seats taken in a batch: registrations that are not in the given status (CANCELLED)
+    long countByBatchIdAndStatusNot(Integer batchId, RegistrationStatus status);
+
     // Admin: registrations that have a consent letter, newest first
     List<InternshipRegistration> findByConsentLetterUrlIsNotNullOrderByCreatedAtDesc();
 
@@ -58,7 +61,14 @@ public interface InternshipRegistrationRepository extends JpaRepository<Internsh
             + "and (:registeredBy is null "
             + "     or (:registeredBy = 'SELF' and cc.id is null) "
             + "     or (:registeredBy = 'CYBER_CAFE' and cc.id is not null)) "
-            + "and (:cyberCafeId is null or cc.id = :cyberCafeId) ";
+            + "and (:cyberCafeId is null or cc.id = :cyberCafeId) "
+            // Major subject: by id, or by name for older students saved before major_subject_id existed
+            + "and (:majorSubjectId is null or s.majorSubjectId = :majorSubjectId "
+            + "     or (s.majorSubjectId is null and s.majorSubject = "
+            + "         (select m.name from MajorSubject m where m.id = :majorSubjectId))) "
+            // Registration date range: from = start of the first day, toExclusive = start of the day AFTER the last day
+            + "and (:registeredFrom is null or r.createdAt >= :registeredFrom) "
+            + "and (:registeredToExclusive is null or r.createdAt < :registeredToExclusive) ";
 
     // Admin student list (also used for a cyber cafe's own students, with cyberCafeId set)
     @Query(value = "select r from InternshipRegistration r "
@@ -80,6 +90,9 @@ public interface InternshipRegistrationRepository extends JpaRepository<Internsh
                                                 @Param("registeredBy") String registeredBy,
                                                 @Param("cyberCafeId") String cyberCafeId,
                                                 @Param("cyberCafeName") String cyberCafeName,
+                                                @Param("majorSubjectId") Integer majorSubjectId,
+                                                @Param("registeredFrom") java.time.LocalDateTime registeredFrom,
+                                                @Param("registeredToExclusive") java.time.LocalDateTime registeredToExclusive,
                                                 Pageable pageable);
 
     // Registrations of one cyber cafe, counted per status: rows of [RegistrationStatus, Long]

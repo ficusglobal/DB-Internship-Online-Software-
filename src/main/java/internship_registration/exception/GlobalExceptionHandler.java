@@ -244,6 +244,8 @@ public class GlobalExceptionHandler {
 
     // Friendly text for MySQL/TiDB "Duplicate entry '...' for key '...'" (matched on the column / key name)
     private String duplicateMessage(String text) {
+        // Checked first: a batch name may itself contain words like "email"
+        if (text.contains("uk_batches_course_name")) return "A batch with this name already exists in this course";
         if (text.contains("email")) return "This email is already registered";
         if (text.contains("mobile")) return "This mobile number is already registered";
         if (text.contains("registration_number")) return "This registration number is already registered";

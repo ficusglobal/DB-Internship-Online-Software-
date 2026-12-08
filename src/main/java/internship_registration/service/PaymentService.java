@@ -25,6 +25,10 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
+import java.security.SecureRandom;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.HexFormat;
 import java.util.EnumSet;
 import java.util.Set;
 
@@ -46,6 +50,9 @@ public class PaymentService {
 
     @Value("${razorpay.webhook.secret:}")
     private String webhookSecret;
+
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final HexFormat RECEIPT_HEX = HexFormat.of().withUpperCase();
 
     // Statuses in which the fee has already been paid (or the registration is closed)
     private static final Set<RegistrationStatus> NOT_PAYABLE_STATUSES = EnumSet.of(
@@ -87,7 +94,7 @@ public class PaymentService {
             throw new IllegalArgumentException("Payable amount for this registration is not valid");
         }
         String currency = "INR";
-        String receiptNumber = "RCPT-" + System.currentTimeMillis();
+        String receiptNumber = newReceiptNumber();
 
         JSONObject orderRequest = new JSONObject();
         orderRequest.put("amount", amount.multiply(BigDecimal.valueOf(100)).longValue()); // paise
@@ -264,6 +271,13 @@ public class PaymentService {
         } else {
             task.run();
         }
+    }
+
+
+    static String newReceiptNumber() {
+        byte[] random = new byte[10];
+        RANDOM.nextBytes(random);
+        return "RCPT-" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + "-" + RECEIPT_HEX.formatHex(random);
     }
 
     private boolean canAccess(InternshipRegistration reg, String userId) {

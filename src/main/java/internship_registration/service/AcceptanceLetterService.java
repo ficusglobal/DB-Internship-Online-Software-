@@ -24,6 +24,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.security.SecureRandom;
@@ -39,12 +40,15 @@ import java.util.Set;
 @Slf4j
 public class AcceptanceLetterService {
 
-    // Letter number looks like: FG/<COLLEGE_CODE>/<SESSION>/<SERIAL>   e.g. FG/GPM/2024-2027/1
-    // The serial starts at 1 for every college (and session) and goes up by one for each new letter.
+    // Letter number looks like: FG/<COLLEGE_CODE>/<COURSE_CODE>/<SESSION>/<SERIAL>   e.g. FG/GPM/AI101/2024-2027/1
+    // The serial starts at 1 for every college + internship course (+ session) and goes up by one for each new
+    // letter: college A / course A -> 1, 2, 3 ...; college B / course A -> 1, 2 ...; college A / course B -> 1 ...
+    // Letters made before the course code was added keep their old number FG/<COLLEGE_CODE>/<SESSION>/<SERIAL>.
     private static final String LETTER_PREFIX = "FG";
     // 0 = no zero padding (1, 2, 3 ...). Set to 3 for 001, 002 ... or 4 for 0001, 0002 ...
     private static final int SERIAL_PADDING = 0;
     private static final int MAX_COLLEGE_CODE_LENGTH = 30;   // column is VARCHAR(30)
+    private static final int MAX_COURSE_CODE_LENGTH = 50;    // column is VARCHAR(50)
     private static final int MAX_SESSION_LENGTH = 20;        // column is VARCHAR(20)
     private static final int MAX_ALLOCATION_ATTEMPTS = 5;
 
@@ -100,21 +104,49 @@ public class AcceptanceLetterService {
         if (collegeCode.length() > MAX_COLLEGE_CODE_LENGTH) {
             throw new IllegalArgumentException("College code is longer than " + MAX_COLLEGE_CODE_LENGTH + " characters");
         }
+
+        // Internship course code (from the registration's batch) is part of the letter number
+        InternshipBatch batch = batchRepository.findById(registration.getBatchId())
+                .orElseThrow(() -> new NoSuchElementException("Batch not found for this registration"));
+        InternshipCourse course = batch.getCourse();
+        String courseCode = course != null ? course.getCode() : null;
+        if (courseCode == null || courseCode.isBlank()) {
+            throw new IllegalArgumentException("Course code is not configured for the course of batch "
+                    + batch.getBatchName());
+        }
+        courseCode = courseCode.trim();
+        if (courseCode.length() > MAX_COURSE_CODE_LENGTH) {
+            throw new IllegalArgumentException("Course code is longer than " + MAX_COURSE_CODE_LENGTH + " characters");
+        }
+        // "/" separates the parts of the letter number, so it can't be inside a code
+        if (collegeCode.contains("/") || courseCode.contains("/") || session.contains("/")) {
+            throw new IllegalArgumentException("College code, course code and academic session must not contain '/'");
+        }
         if (session.length() > MAX_SESSION_LENGTH) {
             throw new IllegalArgumentException("Academic session is longer than " + MAX_SESSION_LENGTH + " characters");
         }
 
         final String code = collegeCode;
+        final String course_ = courseCode;
         final String acadSession = session;
+        // The college row is locked while the number is chosen, so letters of the same college are numbered one
+        // at a time (before, 10 letters at the same moment could run out of retries and fail). READ COMMITTED lets
+        // the max() below see letters that other requests saved a moment earlier.
+        final Integer collegeId = college.getId();
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
 
-        // Two requests can pick the same next number; the unique key rejects one, and we retry.
+        // With the college lock two requests can't pick the same number; the unique key and this retry remain
+        // only as a safety net.
         for (int attempt = 1; attempt <= MAX_ALLOCATION_ATTEMPTS; attempt++) {
             try {
-                StudentAcceptanceLetter saved = tx.execute(status -> allocate(registrationId, code, acadSession));
+                StudentAcceptanceLetter saved = tx.execute(status -> {
+                    collegeRepository.findByIdForUpdate(collegeId);
+                    return allocate(registrationId, code, course_, acadSession);
+                });
                 return toResponse(saved);
             } catch (DataIntegrityViolationException e) {
-                log.warn("Letter number collision for {}/{} (attempt {})", code, acadSession, attempt);
+                log.warn("Letter number collision for {}/{}/{} (attempt {})", code, course_, acadSession, attempt);
                 Optional<StudentAcceptanceLetter> created = letterRepository.findByRegistrationId(registrationId);
                 if (created.isPresent()) {
                     return toResponse(created.get()); // a parallel request already made this letter
@@ -143,10 +175,11 @@ public class AcceptanceLetterService {
                 .orElseThrow(() -> new NoSuchElementException("Acceptance letter has not been generated yet"));
     }
 
-    public List<AcceptanceLetterResponse> search(String collegeCode, String academicSession) {
+    public List<AcceptanceLetterResponse> search(String collegeCode, String courseCode, String academicSession) {
         String code = (collegeCode == null || collegeCode.isBlank()) ? null : collegeCode.trim();
+        String course = (courseCode == null || courseCode.isBlank()) ? null : courseCode.trim();
         String session = (academicSession == null || academicSession.isBlank()) ? null : academicSession.trim();
-        return letterRepository.search(code, session).stream().map(this::toResponse).toList();
+        return letterRepository.search(code, course, session).stream().map(this::toResponse).toList();
     }
 
     /**
@@ -256,20 +289,25 @@ public class AcceptanceLetterService {
         return base.endsWith("/") ? base + code : base + "/" + code;
     }
 
-    private StudentAcceptanceLetter allocate(String registrationId, String collegeCode, String session) {
+    private StudentAcceptanceLetter allocate(String registrationId, String collegeCode, String courseCode,
+                                             String session) {
         Optional<StudentAcceptanceLetter> existing = letterRepository.findByRegistrationId(registrationId);
         if (existing.isPresent()) {
-            return existing.get();
+            return existing.get(); // a letter already made keeps its number (old or new format)
         }
-        int next = letterRepository.findMaxSequence(collegeCode, session) + 1;
+        // Next serial for this college + course + session. The caller holds the college lock, so no other request
+        // is choosing a number for this college right now; the unique key
+        // (college_code, course_code, academic_session, sequence_number) is the last safety net.
+        int next = letterRepository.findMaxSequence(collegeCode, courseCode, session) + 1;
         String serial = SERIAL_PADDING > 0
                 ? String.format("%0" + SERIAL_PADDING + "d", next)
                 : String.valueOf(next);
-        String letterNumber = LETTER_PREFIX + "/" + collegeCode + "/" + session + "/" + serial;
+        String letterNumber = LETTER_PREFIX + "/" + collegeCode + "/" + courseCode + "/" + session + "/" + serial;
 
         return letterRepository.save(StudentAcceptanceLetter.builder()
                 .registrationId(registrationId)
                 .collegeCode(collegeCode)
+                .courseCode(courseCode)
                 .academicSession(session)
                 .sequenceNumber(next)
                 .letterNumber(letterNumber)

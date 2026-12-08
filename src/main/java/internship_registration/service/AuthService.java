@@ -10,12 +10,15 @@ import internship_registration.entity.enums.Role;
 import internship_registration.repository.*;
 import internship_registration.security.JwtService;
 import lombok.RequiredArgsConstructor;
+import internship_registration.exception.DuplicateResourceException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -37,6 +40,7 @@ public class AuthService {
     private final MajorSubjectRepository majorSubjectRepository;
     private final RegistrationCheckService registrationCheckService;
     private final RegistrationEmailVerificationService emailVerificationService;
+    private final BatchRegistrationRules batchRegistrationRules;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
 
@@ -68,6 +72,12 @@ public class AuthService {
 
         AuthResponse response = generateAuthResponse(user);
 
+        // Cyber cafe: tell the frontend whether a super admin has approved it yet
+        if (user.getRole() == Role.CYBER_CAFE) {
+            cyberCafeRepository.findByUserId(user.getId())
+                    .ifPresent(cafe -> response.setCyberCafeVerified(Boolean.TRUE.equals(cafe.getIsVerified())));
+        }
+
         // Student: also return the latest registration, so the frontend doesn't need a second call
         if (user.getRole() == Role.STUDENT) {
             studentRepository.findByUser_Id(user.getId()).ifPresent(student -> {
@@ -82,8 +92,8 @@ public class AuthService {
         return response;
     }
 
-    // --- STUDENT REGISTRATION (email must already be verified with the OTP) ---
-    @Transactional
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public AuthResponse registerStudent(StudentRegistrationRequest request) {
         // 1. Basic checks
         if (isBlank(request.getFullName())) {
@@ -168,15 +178,19 @@ public class AuthService {
             throw new IllegalArgumentException("Selected major subject is not available");
         }
 
-        // 5. Batch (the fee comes from the batch)
+        // Password hashing is slow on purpose (BCrypt), so do it BEFORE the batch is locked:
+        // the lock below makes registrations for the same batch wait for each other.
+        String passwordHash = passwordEncoder.encode(request.getPassword());
+
+        // 5. Batch (the fee comes from the batch). The batch row stays locked until this registration is saved,
+        //    so the seat check and the insert below happen as one step: the last seat can't be taken twice.
         if (request.getBatchId() == null) {
             throw new IllegalArgumentException("Internship batch is required");
         }
-        InternshipBatch batch = internshipBatchRepository.findById(request.getBatchId())
+        InternshipBatch batch = internshipBatchRepository.findByIdForUpdate(request.getBatchId())
                 .orElseThrow(() -> new IllegalArgumentException("Selected batch does not exist"));
-        if (!Boolean.TRUE.equals(batch.getIsActive())) {
-            throw new IllegalArgumentException("Selected batch is not open for registration");
-        }
+        // Active, status OPEN, inside the registration dates, and not full
+        batchRegistrationRules.assertOpenForRegistration(batch);
         BigDecimal batchFee = batch.getFee();
 
         // 6. Nothing may be registered already: email, mobile, registration no., roll no. in this college (HTTP 409)
@@ -190,7 +204,7 @@ public class AuthService {
                 .name(request.getFullName().trim())
                 .email(email)
                 .mobileNo(mobileNo)
-                .passwordHash(passwordEncoder.encode(request.getPassword()))
+                .passwordHash(passwordHash)
                 .role(Role.STUDENT)
                 .isActive(true)
                 .emailVerified(true)
@@ -223,6 +237,17 @@ public class AuthService {
         if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal())) {
             String loggedInUserId = auth.getName();
             registeringCafe = cyberCafeRepository.findByUserId(loggedInUserId).orElse(null);
+            // A cafe may register students only after a super admin has approved it (HTTP 403).
+            // Everything above is rolled back, so no account is left behind.
+            if (registeringCafe != null && !Boolean.TRUE.equals(registeringCafe.getIsVerified())) {
+                // verifiedAt is set once an admin has decided: then it was refused or suspended, with a reason
+                String note = registeringCafe.getVerificationNote();
+                throw new AccessDeniedException(registeringCafe.getVerifiedAt() == null
+                        ? "Your cyber cafe is waiting for admin approval. You can register students after it is approved."
+                        : "Your cyber cafe is not approved to register students."
+                        + (note != null && !note.isBlank() ? " Reason: " + note.trim() + (note.trim().endsWith(".") ? "" : ".") : "")
+                        + " Please contact the portal team.");
+            }
         }
 
         // 11. Create Internship Registration
@@ -248,38 +273,49 @@ public class AuthService {
     }
 
     // --- CYBER CAFE REGISTRATION ---
+    // The email is verified with the OTP BEFORE this call (same endpoints as students). The cafe is created
+    // NOT verified: it can log in, but registers students only after a super admin approves it.
     @Transactional
     public AuthResponse registerCyberCafe(CyberCafeRegisterRequest request) {
         if (isBlank(request.getPassword()) || !request.getPassword().equals(request.getConfirmPassword())) {
-            throw new RuntimeException("Passwords do not match");
+            throw new IllegalArgumentException("Passwords do not match");
         }
-        if (userRepository.existsByEmail(request.getEmail())) {
-            throw new RuntimeException("Email already registered");
+        // Emails are stored in lower case, the same as for students
+        String email = request.getEmail().trim().toLowerCase(Locale.ROOT);
+        String mobileNo = request.getMobileNo().trim();
+        if (userRepository.existsByEmailIgnoreCase(email)) {
+            throw new DuplicateResourceException("This email is already registered. Please log in instead.");
         }
-        if (userRepository.existsByMobileNo(request.getMobileNo())) {
-            throw new RuntimeException("Mobile number already registered");
+        if (userRepository.existsByMobileNo(mobileNo)) {
+            throw new DuplicateResourceException("This mobile number is already registered");
         }
 
+        // Email must have been verified with the OTP (the one-time token is used up here)
+        emailVerificationService.consumeToken(request.getEmailVerificationToken(), email);
+
         User user = User.builder()
-                .name(request.getOwnerName())
-                .email(request.getEmail())
-                .mobileNo(request.getMobileNo())
+                .name(request.getOwnerName().trim())
+                .email(email)
+                .mobileNo(mobileNo)
                 .passwordHash(passwordEncoder.encode(request.getPassword()))
                 .role(Role.CYBER_CAFE)
                 .isActive(true)
+                .emailVerified(true)
                 .build();
         user = userRepository.save(user);
 
         CyberCafe cafe = CyberCafe.builder()
                 .user(user)
-                .shopName(request.getShopName())
-                .ownerName(request.getOwnerName())
-                .address(request.getAddress())
-                .isVerified(true)
+                .shopName(request.getShopName().trim())
+                .ownerName(request.getOwnerName().trim())
+                .address(blankToNull(request.getAddress()))
+                .isVerified(false)   // waits for super admin approval
                 .build();
         cyberCafeRepository.save(cafe);
 
-        return generateAuthResponse(user);
+        AuthResponse response = generateAuthResponse(user);
+        response.setCyberCafeVerified(false);
+        return response;
     }
 
     // --- ADMIN CREATION ---

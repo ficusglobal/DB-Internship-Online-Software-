@@ -16,6 +16,7 @@ public class CyberCafeOverviewResponse {
 
     private long totalCyberCafes;             // every cyber cafe account
     private long verifiedCyberCafes;          // is_verified = true
+    private long pendingCyberCafes;           // is_verified = false (waiting for approval or suspended)
     private long activeCyberCafes;            // login account active
     private long cyberCafesWithStudents;      // registered at least one student
     private long cyberCafesWithoutStudents;   // registered nobody yet

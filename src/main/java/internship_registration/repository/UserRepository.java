@@ -21,4 +21,7 @@ public interface UserRepository extends JpaRepository<User, String> {
     boolean existsByEmailIgnoreCase(String email);
 
     boolean existsByMobileNo(String mobileNo);
+
+    // Admin changes a mobile number: is it used by any OTHER account?
+    boolean existsByMobileNoAndIdNot(String mobileNo, String id);
 }
