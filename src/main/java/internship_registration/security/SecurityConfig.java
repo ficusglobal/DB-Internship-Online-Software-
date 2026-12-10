@@ -33,8 +33,7 @@ public class SecurityConfig {
 
     // Websites allowed to call the API, from CORS_ALLOWED_ORIGINS (comma-separated), e.g.
     // https://yourdomain.com,https://www.yourdomain.com . Patterns such as https://*.vercel.app also work.
-    @Value("${app.cors.allowed-origins:http://localhost:3000,http://localhost:5173}")
-    private String allowedOrigins;
+    @Value("${app.cors.allowed-origins:https://internshipwale.com,https://www.internshipwale.com,http://localhost:3000,http://localhost:5173}")    private String allowedOrigins;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
