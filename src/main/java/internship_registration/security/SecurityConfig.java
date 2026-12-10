@@ -1,6 +1,7 @@
 package internship_registration.security;
 
-import lombok.RequiredArgsConstructor;
+
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -25,15 +26,21 @@ import java.util.List;
 
 @Configuration
 @EnableWebSecurity
-@RequiredArgsConstructor
+
+
 public class SecurityConfig {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(SecurityConfig.class);
+    public SecurityConfig(JwtAuthenticationFilter jwtAuthFilter, CustomUserDetailsService customUserDetailsService) { this.jwtAuthFilter = jwtAuthFilter; this.customUserDetailsService = customUserDetailsService; }
+
 
     private final JwtAuthenticationFilter jwtAuthFilter;
     private final CustomUserDetailsService customUserDetailsService;
 
-    // Websites allowed to call the API, from CORS_ALLOWED_ORIGINS (comma-separated), e.g.
-    // https://yourdomain.com,https://www.yourdomain.com . Patterns such as https://*.vercel.app also work.
-    @Value("${app.cors.allowed-origins:https://internshipwale.com,https://www.internshipwale.com,http://localhost:3000,http://localhost:5173}")    private String allowedOrigins;
+    // Websites allowed to call the API. Comes ONLY from CORS_ALLOWED_ORIGINS in .env (comma-separated), e.g.
+    // CORS_ALLOWED_ORIGINS=https://internshipwale.com,https://www.internshipwale.com
+    // Patterns such as https://*.vercel.app also work. If it is missing, the app does not start.
+    @Value("${app.cors.allowed-origins}")
+    private String allowedOrigins;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -79,13 +86,19 @@ public class SecurityConfig {
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
 
-        // Only the websites listed in CORS_ALLOWED_ORIGINS. The old list ended with "*", which let ANY website
+        // Only the websites listed in CORS_ALLOWED_ORIGINS.
         // call this API from a visitor's browser.
         List<String> origins = Arrays.stream(allowedOrigins.split(","))
                 .map(String::trim)
                 .filter(o -> !o.isEmpty())
                 .map(o -> o.endsWith("/") ? o.substring(0, o.length() - 1) : o)
                 .toList();
+        if (origins.isEmpty()) {
+            throw new IllegalStateException(
+                    "CORS_ALLOWED_ORIGINS is empty. Set it in .env, e.g. "
+                            + "CORS_ALLOWED_ORIGINS=https://internshipwale.com,https://www.internshipwale.com");
+        }
+        log.info("CORS allowed origins: {}", origins);
         configuration.setAllowedOriginPatterns(origins);
 
         // Permitted HTTP methods
