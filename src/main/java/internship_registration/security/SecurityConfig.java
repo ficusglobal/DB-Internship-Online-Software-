@@ -1,7 +1,5 @@
 package internship_registration.security;
 
-
-
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -27,18 +25,14 @@ import java.util.List;
 @Configuration
 @EnableWebSecurity
 
-
 public class SecurityConfig {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(SecurityConfig.class);
     public SecurityConfig(JwtAuthenticationFilter jwtAuthFilter, CustomUserDetailsService customUserDetailsService) { this.jwtAuthFilter = jwtAuthFilter; this.customUserDetailsService = customUserDetailsService; }
 
-
     private final JwtAuthenticationFilter jwtAuthFilter;
     private final CustomUserDetailsService customUserDetailsService;
 
-    // Websites allowed to call the API. Comes ONLY from CORS_ALLOWED_ORIGINS in .env (comma-separated), e.g.
-    // CORS_ALLOWED_ORIGINS=https://internshipwale.com,https://www.internshipwale.com
-    // Patterns such as https://*.vercel.app also work. If it is missing, the app does not start.
+    // Required: CORS_ALLOWED_ORIGINS in .env (comma-separated)
     @Value("${app.cors.allowed-origins}")
     private String allowedOrigins;
 
@@ -46,33 +40,28 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
                 .csrf(csrf -> csrf.disable())
-                // 1. Explicitly hook the CorsConfigurationSource bean
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .authorizeHttpRequests(auth -> auth
-                        // 2. Allow all browser OPTIONS pre-flight checks unconditionally
+                        // CORS pre-flight
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
 
-                        // 3. Authentication endpoints
                         .requestMatchers("/api/auth/**").permitAll()
 
-                        // 4. Razorpay Webhook endpoint
                         .requestMatchers("/api/payment/webhook").permitAll()
 
-                        // 5. Public dropdowns & master data
                         .requestMatchers("/api/public/**").permitAll()
                         .requestMatchers("/api/master/**").permitAll()
 
-                        // 6. Restricted Super Admin Endpoints
+                        // Attendance list upload
+                        .requestMatchers("/api/attendance/**").hasAnyAuthority("SUPER_ADMIN", "UNIVERSITY_ADMIN")
+
                         .requestMatchers("/api/admin/**").hasAuthority("SUPER_ADMIN")
 
-                        // 6b. Cyber cafe dashboard (own registered students)
                         .requestMatchers("/api/cyber-cafe/**").hasAuthority("CYBER_CAFE")
 
-                        // 7. Authenticated Student, Payment, and User Endpoints
                         .requestMatchers("/api/student/**").authenticated()
                         .requestMatchers("/api/payment/**").authenticated()
 
-                        // 8. Any other incoming requests require valid JWT
                         .anyRequest().authenticated()
                 )
                 .sessionManagement(sess -> sess.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -86,8 +75,6 @@ public class SecurityConfig {
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
 
-        // Only the websites listed in CORS_ALLOWED_ORIGINS. The old list ended with "*", which let ANY website
-        // call this API from a visitor's browser.
         List<String> origins = Arrays.stream(allowedOrigins.split(","))
                 .map(String::trim)
                 .filter(o -> !o.isEmpty())
@@ -101,10 +88,8 @@ public class SecurityConfig {
         log.info("CORS allowed origins: {}", origins);
         configuration.setAllowedOriginPatterns(origins);
 
-        // Permitted HTTP methods
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
 
-        // Permitted HTTP headers
         configuration.setAllowedHeaders(Arrays.asList(
                 "Authorization",
                 "Content-Type",
@@ -115,10 +100,8 @@ public class SecurityConfig {
                 "Access-Control-Request-Headers"
         ));
 
-
         configuration.setExposedHeaders(Arrays.asList("Authorization", "Content-Disposition"));
 
-        // Allow credentials (JWT Bearer tokens / cookies)
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
 

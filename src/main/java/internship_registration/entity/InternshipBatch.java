@@ -1,5 +1,6 @@
 package internship_registration.entity;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import jakarta.persistence.*;
@@ -7,6 +8,7 @@ import lombok.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 
 @Entity
 @Table(name = "internship_batches")
@@ -17,7 +19,8 @@ import java.time.LocalDateTime;
 @Builder
 @JsonPropertyOrder({
         "id", "batchName", "startDate", "endDate", "registrationStartDate",
-        "registrationEndDate", "fee", "maxStudents", "status", "isActive",
+        "registrationEndDate", "classStartTime", "classEndTime", "supervisorName",
+        "fee", "maxStudents", "status", "isActive",
         "createdAt", "updatedAt", "course"
 })
 public class InternshipBatch extends BaseEntity {
@@ -45,6 +48,17 @@ public class InternshipBatch extends BaseEntity {
 
     @Column(name = "registration_end_date")
     private LocalDateTime registrationEndDate;
+
+    @JsonFormat(pattern = "HH:mm")
+    @Column(name = "class_start_time")
+    private LocalTime classStartTime;
+
+    @JsonFormat(pattern = "HH:mm")
+    @Column(name = "class_end_time")
+    private LocalTime classEndTime;
+
+    @Column(name = "supervisor_name", length = 150)
+    private String supervisorName;
 
     @Column(nullable = false, precision = 10, scale = 2)
     private BigDecimal fee;

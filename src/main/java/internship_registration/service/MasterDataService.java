@@ -384,6 +384,7 @@ public class MasterDataService {
             throw new IllegalArgumentException("Maximum students must be at least 1");
         }
         checkRegistrationWindow(request.getRegistrationStartDate(), request.getRegistrationEndDate());
+        checkClassTime(request.getClassStartTime(), request.getClassEndTime());
 
         InternshipCourse course = courseRepository.findById(request.getCourseId())
                 .orElseThrow(() -> new IllegalArgumentException("Course not found"));
@@ -403,6 +404,9 @@ public class MasterDataService {
                 .maxStudents(request.getMaxStudents())
                 .registrationStartDate(request.getRegistrationStartDate())
                 .registrationEndDate(request.getRegistrationEndDate())
+                .classStartTime(withoutSeconds(request.getClassStartTime()))
+                .classEndTime(withoutSeconds(request.getClassEndTime()))
+                .supervisorName(cleanName(request.getSupervisorName()))
                 .status(BatchRegistrationRules.OPEN_STATUS)
                 .isActive(true)
                 .build();
@@ -461,6 +465,16 @@ public class MasterDataService {
         if (request.getRegistrationStartDate() != null) batch.setRegistrationStartDate(request.getRegistrationStartDate());
         if (request.getRegistrationEndDate() != null) batch.setRegistrationEndDate(request.getRegistrationEndDate());
         checkRegistrationWindow(batch.getRegistrationStartDate(), batch.getRegistrationEndDate());
+
+        if (Boolean.TRUE.equals(request.getClearClassTime())) {
+            batch.setClassStartTime(null);
+            batch.setClassEndTime(null);
+        }
+        if (request.getClassStartTime() != null) batch.setClassStartTime(withoutSeconds(request.getClassStartTime()));
+        if (request.getClassEndTime() != null) batch.setClassEndTime(withoutSeconds(request.getClassEndTime()));
+        checkClassTime(batch.getClassStartTime(), batch.getClassEndTime());
+        if (request.getSupervisorName() != null) batch.setSupervisorName(cleanName(request.getSupervisorName()));
+
         if (request.getStatus() != null) {
             batch.setStatus(requireText(request.getStatus(), "Status").toUpperCase(Locale.ROOT));
         }
@@ -479,6 +493,26 @@ public class MasterDataService {
         if (start != null && end != null && end.isBefore(start)) {
             throw new IllegalArgumentException("Registration end date cannot be before the registration start date");
         }
+    }
+
+    // End must be after start (either may be empty)
+    private static void checkClassTime(java.time.LocalTime start, java.time.LocalTime end) {
+        if (start != null && end != null && !end.isAfter(start)) {
+            throw new IllegalArgumentException("Class end time must be after the class start time");
+        }
+    }
+
+    private static java.time.LocalTime withoutSeconds(java.time.LocalTime time) {
+        return time == null ? null : time.withSecond(0).withNano(0);
+    }
+
+    // Trims and collapses spaces; empty becomes null
+    private static String cleanName(String name) {
+        if (name == null) {
+            return null;
+        }
+        String clean = name.trim().replaceAll("\\s+", " ");
+        return clean.isEmpty() ? null : clean;
     }
 
     @Transactional
