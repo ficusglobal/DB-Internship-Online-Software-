@@ -35,3 +35,6 @@ build/
 .env
 .env.*
 !.env.example
+
+### Uploaded student files (consent letters, photos) ###
+uploads/

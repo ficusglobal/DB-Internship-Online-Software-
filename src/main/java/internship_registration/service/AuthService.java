@@ -9,6 +9,7 @@ import internship_registration.entity.enums.RegistrationStatus;
 import internship_registration.entity.enums.Role;
 import internship_registration.repository.*;
 import internship_registration.security.JwtService;
+import internship_registration.security.LoginAttemptService;
 import lombok.RequiredArgsConstructor;
 import internship_registration.exception.DuplicateResourceException;
 import org.springframework.security.access.AccessDeniedException;
@@ -43,25 +44,32 @@ public class AuthService {
     private final BatchRegistrationRules batchRegistrationRules;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final LoginAttemptService loginAttemptService;
+
+    //  students of this college pay the batch fee + this extra amount
+    private static final String EXTRA_FEE_COLLEGE_CODE = "RLSRMDC";      // R. L. S. R. M. D. College, Shivajinagar
+    private static final BigDecimal EXTRA_FEE = new BigDecimal("300.00"); // extra amount in rupees
 
     // --- UNIVERSAL LOGIN ---
     @Transactional
-    public AuthResponse login(LoginRequest request) {
+    public AuthResponse login(LoginRequest request, String ip) {
         if (request.getEmailOrMobile() == null || request.getEmailOrMobile().isBlank()
                 || request.getPassword() == null || request.getPassword().isBlank()) {
             throw new IllegalArgumentException("Email/mobile and password are required");
         }
 
         String identifier = request.getEmailOrMobile().trim();
+        loginAttemptService.checkAllowed(identifier, ip);
 
         // One account per email (any letter case) and one per mobile number.
         // Same error for "no such user" and "wrong password" so accounts can't be probed
-        User user = userRepository.findFirstByEmailIgnoreCaseOrMobileNo(identifier, identifier)
-                .orElseThrow(() -> new BadCredentialsException("Invalid credentials"));
+        User user = userRepository.findFirstByEmailIgnoreCaseOrMobileNo(identifier, identifier).orElse(null);
 
-        if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
+        if (user == null || !passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
+            loginAttemptService.loginFailed(identifier, ip);
             throw new BadCredentialsException("Invalid credentials");
         }
+        loginAttemptService.loginSucceeded(identifier, ip);
 
         if (!user.isActive()) {
             throw new RuntimeException("Your account is disabled. Please contact support.");
@@ -99,7 +107,8 @@ public class AuthService {
         if (isBlank(request.getFullName())) {
             throw new IllegalArgumentException("Full name is required");
         }
-        if (isBlank(request.getPassword()) || !request.getPassword().equals(request.getConfirmPassword())) {
+        checkPassword(request.getPassword());
+        if (!request.getPassword().equals(request.getConfirmPassword())) {
             throw new IllegalArgumentException("Passwords do not match");
         }
         if (request.getTermsAccepted() == null || !request.getTermsAccepted()) {
@@ -191,7 +200,9 @@ public class AuthService {
                 .orElseThrow(() -> new IllegalArgumentException("Selected batch does not exist"));
         // Active, status OPEN, inside the registration dates, and not full
         batchRegistrationRules.assertOpenForRegistration(batch);
-        BigDecimal batchFee = batch.getFee();
+        BigDecimal batchFee = EXTRA_FEE_COLLEGE_CODE.equalsIgnoreCase(college.getCode())
+                ? batch.getFee().add(EXTRA_FEE)
+                : batch.getFee();
 
         // 6. Nothing may be registered already: email, mobile, registration no., roll no. in this college (HTTP 409)
         registrationCheckService.assertAvailable(email, mobileNo, registrationNumber, collegeRollNumber, college.getId());
@@ -277,7 +288,8 @@ public class AuthService {
     // NOT verified: it can log in, but registers students only after a super admin approves it.
     @Transactional
     public AuthResponse registerCyberCafe(CyberCafeRegisterRequest request) {
-        if (isBlank(request.getPassword()) || !request.getPassword().equals(request.getConfirmPassword())) {
+        checkPassword(request.getPassword());
+        if (!request.getPassword().equals(request.getConfirmPassword())) {
             throw new IllegalArgumentException("Passwords do not match");
         }
         // Emails are stored in lower case, the same as for students
@@ -322,19 +334,24 @@ public class AuthService {
     @Transactional
     public AuthResponse createUniversityAdmin(RegisterRequest request) {
 
-        // 1. Strict Validation
-        if (userRepository.existsByEmail(request.getEmail())) {
-            throw new RuntimeException("Email already registered");
+        if (isBlank(request.getFullName()) || isBlank(request.getEmail()) || isBlank(request.getMobileNo())) {
+            throw new IllegalArgumentException("Full name, email and mobile number are required");
         }
-        if (userRepository.existsByMobileNo(request.getMobileNo())) {
-            throw new RuntimeException("Mobile number already registered");
+        checkPassword(request.getPassword());
+        // Same lower-case email rule as students and cyber cafes
+        String email = request.getEmail().trim().toLowerCase(Locale.ROOT);
+        String mobileNo = request.getMobileNo().trim();
+        if (userRepository.existsByEmailIgnoreCase(email)) {
+            throw new DuplicateResourceException("Email already registered");
+        }
+        if (userRepository.existsByMobileNo(mobileNo)) {
+            throw new DuplicateResourceException("Mobile number already registered");
         }
 
-        // 2. Create the exact Admin User profile
         User user = User.builder()
-                .name(request.getFullName())
-                .email(request.getEmail())
-                .mobileNo(request.getMobileNo())
+                .name(request.getFullName().trim())
+                .email(email)
+                .mobileNo(mobileNo)
                 .passwordHash(passwordEncoder.encode(request.getPassword()))
                 .role(Role.UNIVERSITY_ADMIN)
                 .isActive(true)
@@ -343,6 +360,13 @@ public class AuthService {
         userRepository.save(user);
 
         return generateAuthResponse(user);
+    }
+
+    /** Same rule as password reset: 8 to 72 characters (BCrypt reads at most 72 bytes). */
+    private void checkPassword(String password) {
+        if (password == null || password.length() < 8 || password.length() > 72) {
+            throw new IllegalArgumentException("Password must be 8 to 72 characters");
+        }
     }
 
     private boolean isBlank(String value) {

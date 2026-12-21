@@ -204,8 +204,14 @@ public class PaymentService {
         JSONObject event = new JSONObject(rawPayload);
         String eventType = event.getString("event");
 
-        JSONObject payloadObj = event.getJSONObject("payload");
-        JSONObject paymentEntity = payloadObj.getJSONObject("payment").getJSONObject("entity");
+        // Only payment events carry payload.payment.entity; any other event is acknowledged and ignored
+        JSONObject payloadObj = event.optJSONObject("payload");
+        JSONObject paymentObj = payloadObj == null ? null : payloadObj.optJSONObject("payment");
+        JSONObject paymentEntity = paymentObj == null ? null : paymentObj.optJSONObject("entity");
+        if (paymentEntity == null) {
+            log.info("Ignoring webhook event {}: not a payment event", eventType);
+            return;
+        }
 
         String razorpayOrderId = paymentEntity.optString("order_id", null);
         String razorpayPaymentId = paymentEntity.optString("id", null);
