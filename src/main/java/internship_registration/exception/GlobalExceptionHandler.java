@@ -37,29 +37,26 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.NoSuchElementException;
 
-/**
- * Turns every exception into the same JSON shape:
- * { "timestamp", "status", "error", "message", "validationErrors" (only for field errors) }
- *
- * Spring picks the MOST SPECIFIC handler, so e.g. DuplicateResourceException uses its own handler
- * even though it is also a RuntimeException.
- */
+
 @RestControllerAdvice
 @Slf4j
 public class GlobalExceptionHandler {
 
-    // Same setting as the upload limit, so the message always shows the real limit
     @Value("${app.upload.max-size-mb:1}")
     private long maxUploadMb;
 
-    // =====================================================================
-    // APPLICATION EXCEPTIONS
-    // =====================================================================
+
 
     // 0. OTP failures: invalid/expired code (400), too many attempts or resend too soon (429)
     @ExceptionHandler(OtpException.class)
     public ResponseEntity<ErrorResponse> handleOtpException(OtpException ex) {
         return build(ex.getStatus(), "OTP Verification Failed", ex.getMessage());
+    }
+
+    // 0a. Too many attempts, e.g. wrong passwords at login (429)
+    @ExceptionHandler(TooManyRequestsException.class)
+    public ResponseEntity<ErrorResponse> handleTooManyRequests(TooManyRequestsException ex) {
+        return build(HttpStatus.TOO_MANY_REQUESTS, "Too Many Requests", ex.getMessage());
     }
 
     // 0b. Duplicate data: email / mobile / registration no. / roll no. / master data that already exists (409)

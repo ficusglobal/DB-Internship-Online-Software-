@@ -23,10 +23,11 @@ public class CustomUserDetailsService implements UserDetailsService {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new UsernameNotFoundException("User not found"));
 
+        // enabled = isActive, so a disabled account loses access at once, even with an old token
         return new org.springframework.security.core.userdetails.User(
                 user.getId(),
                 user.getPasswordHash(),
-
+                user.isActive(), true, true, true,
                 Collections.singletonList(new SimpleGrantedAuthority(user.getRole().name()))
         );
     }
