@@ -48,7 +48,7 @@ public class AuthService {
 
     //  students of this college pay the batch fee + this extra amount
     private static final String EXTRA_FEE_COLLEGE_CODE = "RLSRMDC";      // R. L. S. R. M. D. College, Shivajinagar
-    private static final BigDecimal EXTRA_FEE = new BigDecimal("300.00"); // extra amount in rupees
+    private static final BigDecimal EXTRA_FEE = new BigDecimal("400.00"); // extra amount in rupees
 
     // --- UNIVERSAL LOGIN ---
     @Transactional
