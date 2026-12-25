@@ -26,6 +26,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.Locale;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -46,9 +47,12 @@ public class AuthService {
     private final JwtService jwtService;
     private final LoginAttemptService loginAttemptService;
 
-    //  students of this college pay the batch fee + this extra amount
-    private static final String EXTRA_FEE_COLLEGE_CODE = "RLSRMDC";      // R. L. S. R. M. D. College, Shivajinagar
-    private static final BigDecimal EXTRA_FEE = new BigDecimal("400.00"); // extra amount in rupees
+    // Hardcoded special prices by college code (rupees). A college in neither map pays the batch fee.
+    // Extra: batch fee + this amount. Fixed: this amount for every batch.
+    private static final Map<String, BigDecimal> EXTRA_FEE_BY_COLLEGE = Map.of(
+            "RLSRMDC", new BigDecimal("400.00"));   // R. L. S. R. M. D. College, Shivajinagar
+    private static final Map<String, BigDecimal> FIXED_FEE_BY_COLLEGE = Map.of(
+            "DBKNC", new BigDecimal("399.00"));     // D. B. K. N. College
 
     // --- UNIVERSAL LOGIN ---
     @Transactional
@@ -200,9 +204,7 @@ public class AuthService {
                 .orElseThrow(() -> new IllegalArgumentException("Selected batch does not exist"));
         // Active, status OPEN, inside the registration dates, and not full
         batchRegistrationRules.assertOpenForRegistration(batch);
-        BigDecimal batchFee = EXTRA_FEE_COLLEGE_CODE.equalsIgnoreCase(college.getCode())
-                ? batch.getFee().add(EXTRA_FEE)
-                : batch.getFee();
+        BigDecimal batchFee = feeForCollege(college.getCode(), batch.getFee());
 
         // 6. Nothing may be registered already: email, mobile, registration no., roll no. in this college (HTTP 409)
         registrationCheckService.assertAvailable(email, mobileNo, registrationNumber, collegeRollNumber, college.getId());
@@ -367,6 +369,17 @@ public class AuthService {
         if (password == null || password.length() < 8 || password.length() > 72) {
             throw new IllegalArgumentException("Password must be 8 to 72 characters");
         }
+    }
+
+    // Fee for a student of this college: fixed price, or batch fee + extra, or the plain batch fee
+    private BigDecimal feeForCollege(String collegeCode, BigDecimal batchFee) {
+        String code = collegeCode == null ? "" : collegeCode.trim().toUpperCase(Locale.ROOT);
+        BigDecimal fixed = FIXED_FEE_BY_COLLEGE.get(code);
+        if (fixed != null) {
+            return fixed;
+        }
+        BigDecimal extra = EXTRA_FEE_BY_COLLEGE.get(code);
+        return extra != null ? batchFee.add(extra) : batchFee;
     }
 
     private boolean isBlank(String value) {
