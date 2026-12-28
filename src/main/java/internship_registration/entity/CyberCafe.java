@@ -44,4 +44,19 @@ public class CyberCafe extends BaseEntity {
     // Admin's note: why the cafe was suspended / not approved (shown to the cafe), or an approval remark
     @Column(name = "verification_note", length = 500)
     private String verificationNote;
+
+    // Cash permission (separate from verification): only a super admin turns it on, with a limit for
+    // cash the cafe may hold before settling
+    @Column(name = "cash_allowed", nullable = false)
+    @Builder.Default
+    private Boolean cashAllowed = false;
+
+    @Column(name = "cash_allowed_at")
+    private java.time.LocalDateTime cashAllowedAt;
+
+    @Column(name = "cash_allowed_by")
+    private String cashAllowedBy;
+
+    @Column(name = "cash_limit", precision = 10, scale = 2)
+    private java.math.BigDecimal cashLimit;
 }

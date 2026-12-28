@@ -6,6 +6,7 @@ import internship_registration.repository.InternshipRegistrationRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
@@ -36,6 +37,52 @@ public class BatchRegistrationRules {
         if (reason != null) {
             throw new IllegalArgumentException(reason);
         }
+    }
+
+    /**
+     * Super admin registration: the batch may be CLOSED or outside its registration dates,
+     * but it must still exist as an active batch and must not be full.
+     */
+    public void assertOpenForAdminRegistration(InternshipBatch batch) {
+        if (!Boolean.TRUE.equals(batch.getIsActive())) {
+            throw new IllegalArgumentException("Selected batch is not active");
+        }
+        if (batch.getMaxStudents() != null && seatsTaken(batch.getId()) >= batch.getMaxStudents()) {
+            throw new IllegalArgumentException("This batch is full. Please choose another batch");
+        }
+    }
+
+    /**
+     * Registration time for a super admin (late) registration. The date must lie inside the batch's registration
+     * dates and not in the future; no date = the last day of the registration window (or now, if it hasn't ended).
+     * The time of day is the current time, kept inside the window.
+     */
+    public static LocalDateTime registrationTimeInWindow(InternshipBatch batch, LocalDate requestedDate) {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime start = batch.getRegistrationStartDate();
+        LocalDateTime end = batch.getRegistrationEndDate();
+        LocalDateTime latest = end == null || end.isAfter(now) ? now : end;
+
+        if (requestedDate == null) {
+            return latest;
+        }
+        if (requestedDate.isAfter(now.toLocalDate())) {
+            throw new IllegalArgumentException("Registration date cannot be in the future");
+        }
+        if (start != null && requestedDate.isBefore(start.toLocalDate())
+                || end != null && requestedDate.isAfter(end.toLocalDate())) {
+            throw new IllegalArgumentException("Registration date must be between the batch's registration dates ("
+                    + (start != null ? start.toLocalDate() : "start") + " to "
+                    + (end != null ? end.toLocalDate() : "end") + ")");
+        }
+        LocalDateTime time = requestedDate.atTime(now.toLocalTime());
+        if (start != null && time.isBefore(start)) {
+            time = start;
+        }
+        if (time.isAfter(latest)) {
+            time = latest;
+        }
+        return time;
     }
 
     /** True when a student could register for this batch right now. */

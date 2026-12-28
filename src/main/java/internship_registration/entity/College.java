@@ -51,6 +51,10 @@ public class College extends BaseEntity {
     @Column(length = 20)
     private String pincode;
 
+    // Fee for students of this college (every course and batch). Empty = they pay the batch fee.
+    @Column(name = "special_fee", precision = 10, scale = 2)
+    private java.math.BigDecimal specialFee;
+
     @Column(name = "is_active", nullable = false)
     private boolean isActive = true;
 }

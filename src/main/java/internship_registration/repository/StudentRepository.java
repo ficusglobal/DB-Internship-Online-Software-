@@ -24,6 +24,9 @@ public interface StudentRepository extends JpaRepository<Student, String> {
 
     boolean existsByCollegeIdAndCollegeRollNumber(Integer collegeId, String collegeRollNumber);
 
+    // Same checks when super admin edits a student: ignore that student's own row
+    boolean existsByCollegeIdAndCollegeRollNumberAndIdNot(Integer collegeId, String collegeRollNumber, String id);
+
     // Students using an academic session (by id, or by name for older rows saved before academic_session_id)
     @Query("select count(s) from Student s where s.academicSessionId = :id or s.academicSession = :name")
     long countUsingAcademicSession(@Param("id") Integer id, @Param("name") String name);

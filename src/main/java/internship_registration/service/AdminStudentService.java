@@ -39,6 +39,7 @@ public class AdminStudentService {
             RegistrationStatus.REGISTERED, RegistrationStatus.PAYMENT_PENDING);
 
     private final InternshipRegistrationRepository registrationRepository;
+    private final internship_registration.repository.PaymentRepository paymentRepository;
     private final CollegeRepository collegeRepository;
     private final InternshipBatchRepository batchRepository;
     private final CyberCafeRepository cyberCafeRepository;
@@ -359,6 +360,9 @@ public class AdminStudentService {
                 .verificationNote(cafe.getVerificationNote())
                 .isActive(cu != null ? cu.isActive() : null)
                 .joinedAt(cafe.getCreatedAt())
+                .cashAllowed(Boolean.TRUE.equals(cafe.getCashAllowed()))
+                .cashLimit(cafe.getCashLimit())
+                .unsettledCash(cu != null ? paymentRepository.sumUnsettledCash(cu.getId()) : java.math.BigDecimal.ZERO)
                 .build();
     }
 
@@ -376,7 +380,7 @@ public class AdminStudentService {
                 .paymentStatus(paymentStatus(r.getStatus()))
                 .payableAmount(r.getPayableAmount())
                 .consentStatus(r.getConsentStatus() != null ? r.getConsentStatus().name() : null)
-                .registeredAt(r.getCreatedAt())
+                .registeredAt(r.getRegisteredAt() != null ? r.getRegisteredAt() : r.getCreatedAt())
                 .registeredBy(cafe != null ? "CYBER_CAFE" : "SELF")
                 .registeredByCyberCafe(cafe != null ? cafe.getShopName() : null)
                 .cyberCafe(cafe != null ? toCafeInfo(cafe) : null)

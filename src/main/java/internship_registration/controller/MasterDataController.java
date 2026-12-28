@@ -38,10 +38,13 @@ public class MasterDataController {
 
     @GetMapping("/public/master/colleges")
     public ResponseEntity<List<College>> getColleges(
-            @RequestParam Integer universityId,
-            @RequestParam Integer districtId) {
-        // Example Frontend Call: /api/public/master/colleges?universityId=1&districtId=5
-        return ResponseEntity.ok(masterDataService.getCollegesForDropdown(universityId, districtId));
+            @RequestParam(required = false) Integer universityId,
+            @RequestParam(required = false) Integer districtId,
+            @RequestParam(required = false) String search) {
+        // Old call still works: /api/public/master/colleges?universityId=1&districtId=5
+        // Search by name, code or town (dots/spaces ignored, "sk college" finds "S. K. College"):
+        // /api/public/master/colleges?search=thatiya   (universityId / districtId are optional filters)
+        return ResponseEntity.ok(masterDataService.getCollegesForDropdown(universityId, districtId, search));
     }
 
     @GetMapping("/public/master/courses")
@@ -49,9 +52,11 @@ public class MasterDataController {
         return ResponseEntity.ok(masterDataService.getActiveCourses());
     }
 
+    // Add collegeId to see each batch's fee for that college (colleges with their own fee show it)
     @GetMapping("/public/master/batches")
-    public ResponseEntity<List<InternshipBatch>> getBatches(@RequestParam Integer courseId) {
-        return ResponseEntity.ok(masterDataService.getActiveBatchesForCourse(courseId));
+    public ResponseEntity<List<InternshipBatch>> getBatches(@RequestParam Integer courseId,
+                                                            @RequestParam(required = false) Integer collegeId) {
+        return ResponseEntity.ok(masterDataService.getActiveBatchesForCourse(courseId, collegeId));
     }
 
     // =====================================================================

@@ -29,9 +29,11 @@ public class ConsentController {
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ConsentSummaryResponse> upload(@PathVariable String registrationId,
                                                          @RequestParam("file") MultipartFile file,
+                                                         @RequestParam(defaultValue = "false") boolean approve,
                                                          Authentication authentication) {
+        // Admins may also replace an approved letter, and send approve=true to approve the new file at once
         return ResponseEntity.ok(consentService.upload(
-                registrationId, file, authentication.getName(), AccessUtils.isAdmin(authentication)));
+                registrationId, file, authentication.getName(), AccessUtils.isAdmin(authentication), approve));
     }
 
     // Status for the student's page: PENDING / APPROVED / REJECTED, plus the rejection reason

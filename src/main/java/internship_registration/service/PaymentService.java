@@ -11,6 +11,7 @@ import internship_registration.entity.InternshipRegistration;
 import internship_registration.entity.Payment;
 import internship_registration.entity.User;
 import internship_registration.entity.enums.ConsentStatus;
+import internship_registration.entity.enums.PaymentMethod;
 import internship_registration.entity.enums.RegistrationStatus;
 import internship_registration.repository.InternshipRegistrationRepository;
 import internship_registration.repository.PaymentRepository;
@@ -27,6 +28,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HexFormat;
 import java.util.EnumSet;
@@ -36,6 +38,10 @@ import java.util.Set;
 @RequiredArgsConstructor
 @Slf4j
 public class PaymentService {
+
+    // Student registration email OTP switch (same setting as AuthService)
+    @Value("${app.registration.email-otp-required:true}")
+    private boolean emailOtpRequired;
 
     private final RazorpayClient razorpayClient;
     private final PaymentRepository paymentRepository;
@@ -69,9 +75,9 @@ public class PaymentService {
             throw new AccessDeniedException("You do not have access to this registration");
         }
 
-        // Payment opens only after the student's email has been verified with the OTP
+        // While email OTP is switched on, payment opens only after the student's email has been verified
         User studentUser = registration.getStudent() != null ? registration.getStudent().getUser() : null;
-        if (studentUser == null || !studentUser.isEmailVerified()) {
+        if (studentUser == null || (emailOtpRequired && !studentUser.isEmailVerified())) {
             throw new IllegalArgumentException("Please verify the student's email address before making the payment");
         }
 
@@ -115,6 +121,7 @@ public class PaymentService {
                 .currency(currency)
                 .receiptNumber(receiptNumber)
                 .status("CREATED")
+                .paymentMethod(PaymentMethod.UPI)
                 .build();
 
         paymentRepository.save(payment);
@@ -158,9 +165,11 @@ public class PaymentService {
                         .build();
             }
 
+            warnIfCancelled(payment);
             payment.setRazorpayPaymentId(request.getRazorpayPaymentId());
             payment.setRazorpaySignature(request.getRazorpaySignature());
             payment.setStatus("PAID");
+            payment.setPaidAt(LocalDateTime.now());
             paymentRepository.save(payment);
 
             updateRegistrationConfirmed(payment.getRegistrationId());
@@ -229,7 +238,9 @@ public class PaymentService {
 
         if ("payment.captured".equals(eventType)) {
             if (!"PAID".equalsIgnoreCase(payment.getStatus())) {
+                warnIfCancelled(payment);
                 payment.setStatus("PAID");
+                payment.setPaidAt(LocalDateTime.now());
                 payment.setRazorpayPaymentId(razorpayPaymentId);
                 paymentRepository.save(payment);
 
@@ -243,6 +254,15 @@ public class PaymentService {
                 paymentRepository.save(payment);
                 log.warn("Webhook marked payment as FAILED for order: {}", razorpayOrderId);
             }
+        }
+    }
+
+    // An online order is cancelled when a super admin takes cash. If Razorpay still reports money for it,
+    // the student has paid twice: it is recorded as PAID and logged so the extra amount can be refunded.
+    private void warnIfCancelled(Payment payment) {
+        if ("CANCELLED".equalsIgnoreCase(payment.getStatus())) {
+            log.warn("Online payment received for cancelled order {} (registration {}): check for a double payment "
+                    + "and refund it in Razorpay", payment.getRazorpayOrderId(), payment.getRegistrationId());
         }
     }
 
