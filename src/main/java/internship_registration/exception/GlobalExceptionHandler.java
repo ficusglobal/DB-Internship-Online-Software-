@@ -42,8 +42,12 @@ import java.util.NoSuchElementException;
 @Slf4j
 public class GlobalExceptionHandler {
 
-    @Value("${app.upload.max-size-mb:1}")
-    private long maxUploadMb;
+    // Upload limits from .env (KB); the 413 message shows the larger one, which the server enforces
+    @Value("${app.upload.consent-max-kb}")
+    private long consentMaxKb;
+
+    @Value("${app.upload.photo-max-kb}")
+    private long photoMaxKb;
 
 
 
@@ -164,12 +168,12 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.NOT_ACCEPTABLE, "Not Acceptable", "This endpoint only returns JSON");
     }
 
-    // 12. Uploaded file bigger than app.upload.max-size-mb (413)
+    // 12. Uploaded file bigger than the server upload limit (413)
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ErrorResponse> handleUploadTooLarge(MaxUploadSizeExceededException ex) {
         log.warn("Upload too large: {}", ex.getMessage());
         return build(HttpStatus.PAYLOAD_TOO_LARGE, "File Too Large",
-                "The file is too large. Maximum size is " + maxUploadMb + " MB.");
+                "The file is too large. Maximum size is " + Math.max(consentMaxKb, photoMaxKb) + " KB.");
     }
 
     // 13. Wrong Content-Type, e.g. text/plain instead of JSON (415)
