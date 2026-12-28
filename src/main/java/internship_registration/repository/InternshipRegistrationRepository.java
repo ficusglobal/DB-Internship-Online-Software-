@@ -6,7 +6,9 @@ import internship_registration.entity.enums.ConsentStatus;
 import internship_registration.entity.enums.RegistrationStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -67,14 +69,14 @@ public interface InternshipRegistrationRepository extends JpaRepository<Internsh
             + "     or (s.majorSubjectId is null and s.majorSubject = "
             + "         (select m.name from MajorSubject m where m.id = :majorSubjectId))) "
             // Registration date range: from = start of the first day, toExclusive = start of the day AFTER the last day
-            + "and (:registeredFrom is null or r.createdAt >= :registeredFrom) "
-            + "and (:registeredToExclusive is null or r.createdAt < :registeredToExclusive) ";
+            + "and (:registeredFrom is null or coalesce(r.registeredAt, r.createdAt) >= :registeredFrom) "
+            + "and (:registeredToExclusive is null or coalesce(r.registeredAt, r.createdAt) < :registeredToExclusive) ";
 
     // Admin student list (also used for a cyber cafe's own students, with cyberCafeId set)
     @Query(value = "select r from InternshipRegistration r "
             + "join fetch r.student s join fetch s.user u left join fetch r.cyberCafe cc "
             + STUDENT_LIST_WHERE
-            + "order by r.createdAt desc",
+            + "order by coalesce(r.registeredAt, r.createdAt) desc",
             countQuery = "select count(r) from InternshipRegistration r "
                     + "join r.student s join s.user u left join r.cyberCafe cc "
                     + STUDENT_LIST_WHERE)
@@ -109,4 +111,9 @@ public interface InternshipRegistrationRepository extends JpaRepository<Internsh
     @Query("select r.status, count(r) from InternshipRegistration r "
             + "where r.cyberCafe is null group by r.status")
     List<Object[]> countSelfRegisteredByStatus();
+
+    // SELECT ... FOR UPDATE: two cash entries for the same registration can't happen at the same time
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from InternshipRegistration r where r.id = :id")
+    Optional<InternshipRegistration> findByIdForUpdate(@Param("id") String id);
 }

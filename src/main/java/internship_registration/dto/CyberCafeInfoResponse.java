@@ -24,6 +24,9 @@ public class CyberCafeInfoResponse {
     private String verificationNote;    // admin's note or reason
     private Boolean isActive;           // login account active
     private LocalDateTime joinedAt;
+    private Boolean cashAllowed;            // super admin allowed this cafe to accept cash
+    private java.math.BigDecimal cashLimit; // most cash it may hold before settling
+    private java.math.BigDecimal unsettledCash; // cash taken and not yet handed over
 
     // Only in GET /api/admin/cyber-cafes
     private Long totalStudents;

@@ -142,6 +142,23 @@ public class EmailService {
         }
     }
 
+    /** Plain-text email sent right away (not in the background); a failure is thrown so the caller sees it. */
+    public void sendNow(String to, String subject, String text) {
+        try {
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, false, "UTF-8");
+            helper.setFrom(from, fromName);
+            helper.setTo(to);
+            helper.setSubject(subject);
+            helper.setText(text, false);
+            mailSender.send(message);
+            log.info("Admin email sent to {}", mask(to));
+        } catch (Exception e) {
+            log.error("Failed to send the admin email to {}: {}", mask(to), e.getMessage());
+            throw new RuntimeException("Email could not be sent: " + e.getMessage());
+        }
+    }
+
     private String mask(String email) {
         int at = email.indexOf('@');
         if (at <= 1) return "***" + (at >= 0 ? email.substring(at) : "");

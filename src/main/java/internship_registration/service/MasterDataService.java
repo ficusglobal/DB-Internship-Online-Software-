@@ -19,6 +19,9 @@ import java.util.NoSuchElementException;
 @RequiredArgsConstructor
 public class MasterDataService {
 
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
+
     private final UniversityRepository universityRepository;
     private final DistrictRepository districtRepository;
     private final CollegeRepository collegeRepository;
@@ -40,20 +43,57 @@ public class MasterDataService {
         return Alphabetical.sort(districtRepository.findAll(), District::getName);
     }
 
-    public List<College> getCollegesForDropdown(Integer universityId, Integer districtId) {
-        return Alphabetical.sort(collegeRepository.findByUniversityIdAndDistrictIdAndIsActiveTrue(universityId, districtId), College::getName);
+    public List<College> getCollegesForDropdown(Integer universityId, Integer districtId, String search) {
+        String query = normalizeForSearch(search);
+        if (universityId == null && districtId == null && query.isEmpty()) {
+            throw new IllegalArgumentException("Send universityId and districtId, or a search text");
+        }
+        if (query.isEmpty()) {
+            if (universityId == null || districtId == null) {
+                throw new IllegalArgumentException("Send both universityId and districtId, or a search text");
+            }
+            return Alphabetical.sort(collegeRepository.findByUniversityIdAndDistrictIdAndIsActiveTrue(universityId, districtId), College::getName);
+        }
+        // Active colleges, optionally inside one university / district, whose name, code or town contains the text
+        List<College> matches = collegeRepository.findByIsActiveTrue().stream()
+                .filter(c -> universityId == null || (c.getUniversity() != null && universityId.equals(c.getUniversity().getId())))
+                .filter(c -> districtId == null || (c.getDistrict() != null && districtId.equals(c.getDistrict().getId())))
+                .filter(c -> normalizeForSearch(c.getName()).contains(query)
+                        || normalizeForSearch(c.getCode()).contains(query)
+                        || normalizeForSearch(c.getCity()).contains(query))
+                .toList();
+        return Alphabetical.sort(matches, College::getName);
+    }
+
+    // Lower case, letters and digits only: "S. K. College" -> "skcollege", so typing "sk college" matches
+    private static String normalizeForSearch(String text) {
+        return text == null ? "" : text.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
     }
 
     public List<InternshipCourse> getActiveCourses() {
         return Alphabetical.sort(courseRepository.findAllByIsActiveTrue(), InternshipCourse::getName);
     }
 
-    public List<InternshipBatch> getActiveBatchesForCourse(Integer courseId) {
+    private static void checkCollegeFee(BigDecimal fee) {
+        if (fee != null && (fee.signum() <= 0 || fee.scale() > 2 || fee.precision() - fee.scale() > 8)) {
+            throw new IllegalArgumentException("College fee must be a positive amount in rupees (up to 2 decimals)");
+        }
+    }
+
+    public List<InternshipBatch> getActiveBatchesForCourse(Integer courseId, Integer collegeId) {
         // Registration dropdown: only batches a student can join right now (active, OPEN, inside the
         // registration dates, not full). The same rules are checked again, with a lock, when the form is submitted.
         List<InternshipBatch> open = batchRepository.findByCourseIdAndIsActiveTrue(courseId).stream()
                 .filter(batchRegistrationRules::isOpenForRegistration)
                 .toList();
+        // With a college that has its own fee, every batch shows that fee (copies are changed, never the saved batch)
+        if (collegeId != null) {
+            BigDecimal collegeFee = collegeRepository.findById(collegeId).map(College::getSpecialFee).orElse(null);
+            if (collegeFee != null) {
+                open.forEach(entityManager::detach);
+                open.forEach(b -> b.setFee(collegeFee));
+            }
+        }
         return Alphabetical.sort(open, InternshipBatch::getBatchName);
     }
 
@@ -204,6 +244,7 @@ public class MasterDataService {
             throw new DuplicateResourceException("A college with code '" + code + "' already exists");
         }
 
+        checkCollegeFee(request.getSpecialFee());
         College college = College.builder()
                 .university(university)
                 .district(district)
@@ -213,6 +254,7 @@ public class MasterDataService {
                 .city(request.getCity())
                 .state(request.getState())
                 .pincode(request.getPincode())
+                .specialFee(request.getSpecialFee())
                 .isActive(true)
                 .build();
         return collegeRepository.save(college);
@@ -252,6 +294,13 @@ public class MasterDataService {
         college.setDistrict(district);
         college.setName(name);
 
+        // College fee: a new amount, or clearSpecialFee=true to go back to the batch fee
+        if (Boolean.TRUE.equals(request.getClearSpecialFee())) {
+            college.setSpecialFee(null);
+        } else if (request.getSpecialFee() != null) {
+            checkCollegeFee(request.getSpecialFee());
+            college.setSpecialFee(request.getSpecialFee());
+        }
         if (request.getAddressLine1() != null) college.setAddressLine1(request.getAddressLine1());
         if (request.getCity() != null) college.setCity(request.getCity());
         if (request.getState() != null) college.setState(request.getState());

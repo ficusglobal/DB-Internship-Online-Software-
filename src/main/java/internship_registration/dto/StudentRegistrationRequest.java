@@ -7,7 +7,8 @@ import lombok.Data;
  * Student registration form.
  * Before calling this, verify the email:
  *   POST /api/auth/register/email/send-otp  ->  POST /api/auth/register/email/verify-otp
- * and send the returned emailVerificationToken here.
+ * and send the returned emailVerificationToken here (only while email OTP is switched on:
+ * GET /api/public/config -> emailVerificationRequired).
  *
  * Dropdown values:
  *   degree            : UG or PG                              (/api/public/master/degrees)
@@ -29,7 +30,7 @@ public class StudentRegistrationRequest {
     @Email(regexp = "^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$", message = "Please provide a valid email, e.g. name@example.com")
     private String email;
 
-    @NotBlank(message = "Please verify your email with the OTP before registering")
+    // Needed only while email OTP is switched on (app.registration.email-otp-required); checked in AuthService
     private String emailVerificationToken;
 
     @NotBlank(message = "Mobile number is required")

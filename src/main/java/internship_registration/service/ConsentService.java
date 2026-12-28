@@ -37,7 +37,7 @@ public class ConsentService {
     // ------------------------------------------------------------- upload
     @Transactional
     public ConsentSummaryResponse upload(String registrationId, MultipartFile file,
-                                         String callerUserId, boolean callerIsAdmin) {
+                                         String callerUserId, boolean callerIsAdmin, boolean approve) {
         InternshipRegistration reg = loadWithAccess(registrationId, callerUserId, callerIsAdmin);
 
         if (reg.getStatus() == RegistrationStatus.CANCELLED) {
@@ -51,9 +51,15 @@ public class ConsentService {
         String newPath = fileStorageService.storeConsent(file, registrationId);
 
         reg.setConsentLetterUrl(newPath);
-        reg.setConsentStatus(ConsentStatus.PENDING);   // a new file always needs a fresh review
         reg.setConsentRejectionReason(null);           // the old rejection no longer applies
-        reg.setConsentReviewedAt(null);
+        if (callerIsAdmin && approve) {
+            // Admin uploaded a file they already checked (e.g. received on WhatsApp): approved straight away
+            reg.setConsentStatus(ConsentStatus.APPROVED);
+            reg.setConsentReviewedAt(LocalDateTime.now());
+        } else {
+            reg.setConsentStatus(ConsentStatus.PENDING);   // a new file always needs a fresh review
+            reg.setConsentReviewedAt(null);
+        }
         registrationRepository.save(reg);
 
         // Remove the replaced file only after the database change is safely committed

@@ -76,4 +76,9 @@ public class InternshipRegistration extends BaseEntity {
 
     @Column(name = "is_certificate_provided", nullable = false)
     private Boolean isCertificateProvided;
+
+    // Registration date shown in lists and used by the date filter. Normally the moment of registering;
+    // a super admin may set an earlier date (created_at always keeps the real insert time).
+    @Column(name = "registered_at")
+    private LocalDateTime registeredAt;
 }

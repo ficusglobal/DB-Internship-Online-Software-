@@ -11,6 +11,7 @@ import internship_registration.repository.*;
 import internship_registration.security.JwtService;
 import internship_registration.security.LoginAttemptService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import internship_registration.exception.DuplicateResourceException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -24,9 +25,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.Collections;
 import java.util.Locale;
-import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -47,12 +48,9 @@ public class AuthService {
     private final JwtService jwtService;
     private final LoginAttemptService loginAttemptService;
 
-    // Hardcoded special prices by college code (rupees). A college in neither map pays the batch fee.
-    // Extra: batch fee + this amount. Fixed: this amount for every batch.
-    private static final Map<String, BigDecimal> EXTRA_FEE_BY_COLLEGE = Map.of(
-            "RLSRMDC", new BigDecimal("400.00"));   // R. L. S. R. M. D. College, Shivajinagar
-    private static final Map<String, BigDecimal> FIXED_FEE_BY_COLLEGE = Map.of(
-            "DBKNC", new BigDecimal("499.00"));     // D. B. K. N. College
+    // Student registration email OTP switch (cyber cafe account sign-up always needs OTP)
+    @Value("${app.registration.email-otp-required:true}")
+    private boolean emailOtpRequired;
 
     // --- UNIVERSAL LOGIN ---
     @Transactional
@@ -107,6 +105,27 @@ public class AuthService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public AuthResponse registerStudent(StudentRegistrationRequest request) {
+        InternshipRegistration registration = createStudentRegistration(request, false, null);
+        // The frontend needs these right away for consent upload, payment and the letter
+        AuthResponse response = generateAuthResponse(registration.getStudent().getUser());
+        response.setStudentId(registration.getStudent().getId());
+        response.setRegistrationId(registration.getId());
+        response.setRegistrationStatus(registration.getStatus().name());
+        return response;
+    }
+
+    /**
+     * Super admin late registration: exactly the student form (email OTP included), but the batch may be closed
+     * or past its registration dates (it must still be active and not full), and the registration date is a day
+     * inside the batch's registration window (default: its last day). No login token is returned.
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public InternshipRegistration registerStudentByAdmin(StudentRegistrationRequest request, LocalDate registrationDate) {
+        return createStudentRegistration(request, true, registrationDate);
+    }
+
+    private InternshipRegistration createStudentRegistration(StudentRegistrationRequest request, boolean byAdmin,
+                                                             LocalDate registrationDate) {
         // 1. Basic checks
         if (isBlank(request.getFullName())) {
             throw new IllegalArgumentException("Full name is required");
@@ -202,17 +221,34 @@ public class AuthService {
         }
         InternshipBatch batch = internshipBatchRepository.findByIdForUpdate(request.getBatchId())
                 .orElseThrow(() -> new IllegalArgumentException("Selected batch does not exist"));
-        // Active, status OPEN, inside the registration dates, and not full
-        batchRegistrationRules.assertOpenForRegistration(batch);
-        BigDecimal batchFee = feeForCollege(college.getCode(), batch.getFee());
+        // Students/cafes: active, status OPEN, inside the registration dates, and not full.
+        // Super admin: active and not full (closed batches and past dates allowed).
+        if (byAdmin) {
+            batchRegistrationRules.assertOpenForAdminRegistration(batch);
+        } else {
+            batchRegistrationRules.assertOpenForRegistration(batch);
+        }
+        LocalDateTime registeredAt = byAdmin
+                ? BatchRegistrationRules.registrationTimeInWindow(batch, registrationDate)
+                : LocalDateTime.now();
+        // College fee (colleges.special_fee) if the college has one, otherwise the batch fee
+        BigDecimal batchFee = college.getSpecialFee() != null ? college.getSpecialFee() : batch.getFee();
 
         // 6. Nothing may be registered already: email, mobile, registration no., roll no. in this college (HTTP 409)
         registrationCheckService.assertAvailable(email, mobileNo, registrationNumber, collegeRollNumber, college.getId());
 
-        // 7. Email must have been verified with the OTP (the one-time token is used up here)
-        emailVerificationService.consumeToken(request.getEmailVerificationToken(), email);
+        // 7. Email OTP: a token sent is always checked and used up; without one, registration is allowed only
+        //    while email OTP is switched off (the email is then saved as not verified)
+        boolean emailVerified = false;
+        String otpToken = request.getEmailVerificationToken();
+        if (otpToken != null && !otpToken.isBlank()) {
+            emailVerificationService.consumeToken(otpToken, email);
+            emailVerified = true;
+        } else if (emailOtpRequired) {
+            throw new IllegalArgumentException("Please verify your email with the OTP before registering");
+        }
 
-        // 8. Create login account (email already verified)
+        // 8. Create login account
         User user = User.builder()
                 .name(request.getFullName().trim())
                 .email(email)
@@ -220,7 +256,7 @@ public class AuthService {
                 .passwordHash(passwordHash)
                 .role(Role.STUDENT)
                 .isActive(true)
-                .emailVerified(true)
+                .emailVerified(emailVerified)
                 .build();
         user = userRepository.save(user);
 
@@ -247,7 +283,7 @@ public class AuthService {
         // 10. Cybercafe Detection
         CyberCafe registeringCafe = null;
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal())) {
+        if (!byAdmin && auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal())) {
             String loggedInUserId = auth.getName();
             registeringCafe = cyberCafeRepository.findByUserId(loggedInUserId).orElse(null);
             // A cafe may register students only after a super admin has approved it (HTTP 403).
@@ -274,15 +310,9 @@ public class AuthService {
                 .discountAmount(BigDecimal.ZERO)
                 .payableAmount(batchFee)
                 .isCertificateProvided(false)
+                .registeredAt(registeredAt)
                 .build();
-        registration = internshipRegistrationRepository.save(registration);
-
-        // The frontend needs these right away for consent upload, payment and the letter
-        AuthResponse response = generateAuthResponse(user);
-        response.setStudentId(student.getId());
-        response.setRegistrationId(registration.getId());
-        response.setRegistrationStatus(registration.getStatus().name());
-        return response;
+        return internshipRegistrationRepository.save(registration);
     }
 
     // --- CYBER CAFE REGISTRATION ---
@@ -369,17 +399,6 @@ public class AuthService {
         if (password == null || password.length() < 8 || password.length() > 72) {
             throw new IllegalArgumentException("Password must be 8 to 72 characters");
         }
-    }
-
-    // Fee for a student of this college: fixed price, or batch fee + extra, or the plain batch fee
-    private BigDecimal feeForCollege(String collegeCode, BigDecimal batchFee) {
-        String code = collegeCode == null ? "" : collegeCode.trim().toUpperCase(Locale.ROOT);
-        BigDecimal fixed = FIXED_FEE_BY_COLLEGE.get(code);
-        if (fixed != null) {
-            return fixed;
-        }
-        BigDecimal extra = EXTRA_FEE_BY_COLLEGE.get(code);
-        return extra != null ? batchFee.add(extra) : batchFee;
     }
 
     private boolean isBlank(String value) {
