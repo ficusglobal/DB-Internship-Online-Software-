@@ -32,11 +32,13 @@ public class FileStorageService {
     @Value("${app.upload.dir:./uploads}")
     private String uploadDir;
 
-    @Value("${app.upload.max-size-mb:1}")
-    private long maxSizeMb;
 
-    // Student photo limit in KB (default 500 KB). Must stay below app.upload.max-size-mb.
-    @Value("${app.upload.photo-max-kb:500}")
+    // Consent letter limit in KB, from .env (APP_CONSENT_MAX_KB)
+    @Value("${app.upload.consent-max-kb}")
+    private long consentMaxKb;
+
+    // Student photo limit in KB, from .env (APP_PHOTO_MAX_KB)
+    @Value("${app.upload.photo-max-kb}")
     private long photoMaxKb;
 
     private Path root;
@@ -58,8 +60,8 @@ public class FileStorageService {
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("Please attach the consent letter");
         }
-        if (file.getSize() > maxSizeMb * 1024 * 1024) {
-            throw new IllegalArgumentException("The file is too large. Maximum size is " + maxSizeMb + " MB");
+        if (file.getSize() > consentMaxKb * 1024) {
+            throw new IllegalArgumentException("The file is too large. Maximum size is " + consentMaxKb + " KB");
         }
 
         byte[] data;
