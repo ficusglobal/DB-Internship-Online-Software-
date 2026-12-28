@@ -52,7 +52,7 @@ public class AuthService {
     private static final Map<String, BigDecimal> EXTRA_FEE_BY_COLLEGE = Map.of(
             "RLSRMDC", new BigDecimal("400.00"));   // R. L. S. R. M. D. College, Shivajinagar
     private static final Map<String, BigDecimal> FIXED_FEE_BY_COLLEGE = Map.of(
-            "DBKNC", new BigDecimal("399.00"));     // D. B. K. N. College
+            "DBKNC", new BigDecimal("499.00"));     // D. B. K. N. College
 
     // --- UNIVERSAL LOGIN ---
     @Transactional
